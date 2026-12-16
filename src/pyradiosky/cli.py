@@ -38,8 +38,8 @@ def download_gleam(argv=None):
         "--vizier_mirror",
         type=str,
         help="Use a specific Vizier mirror (e.g 'vizier.cfa.harvard.edu'). "
-        "Useful in the event of outages. If not set, the default Vizier mirror "
-        "('vizier.u-strasbg.fr') is used.",
+        "Useful in the event of outages. If not set, uses astroquery to pick "
+        "the fastest mirror",
         default=None,
     )
 
