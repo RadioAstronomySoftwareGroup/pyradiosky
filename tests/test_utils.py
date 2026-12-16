@@ -70,52 +70,17 @@ def test_stokes_tofrom_coherency():
 @pytest.mark.parametrize("stype", ["subband", "spectral_index", "flat"])
 def test_download_gleam(tmp_path, capsys, stype):
     pytest.importorskip("astroquery")
-    import requests  # a dependency of astroquery
+    from astroquery.exceptions import RemoteServiceError, TableParseError
+    from astroquery.vizier import Vizier
 
     fname = "gleam_cat.vot"
     filename = os.path.join(tmp_path, fname)
     n_src = 50
 
-    default_vizier_mirror = "vizier.u-strasbg.fr"
-    vizier_mirror = None
-    path = "/viz-bin/votable"
     try:
-        response = requests.head(
-            f"https://{default_vizier_mirror}{path}", timeout=1.0, allow_redirects=True
-        )
-        response.raise_for_status()
-    except (
-        requests.exceptions.RequestException,
-        requests.exceptions.ConnectionError,
-        requests.exceptions.HTTPError,
-    ):
-        vizier_mirror = "vizier.cfa.harvard.edu"
-        try:
-            response = requests.head(
-                f"https://{vizier_mirror}{path}", timeout=1.0, allow_redirects=True
-            )
-            response.raise_for_status()
-        except (
-            requests.exceptions.RequestException,
-            requests.exceptions.ConnectionError,
-            requests.exceptions.HTTPError,
-        ):
-            pytest.skip("Connection error w/ Vizier")
-
-    try:
-        if vizier_mirror is None:
-            skyutils.download_gleam(path=tmp_path, filename=fname, row_limit=n_src)
-            # explicitly pass the default in later steps to exercise all the code
-            vizier_mirror = default_vizier_mirror
-        else:
-            skyutils.download_gleam(
-                path=tmp_path,
-                filename=fname,
-                row_limit=n_src,
-                vizier_mirror=vizier_mirror,
-            )
-    except RuntimeError:
-        pytest.skip("Vizier connected but not finding Gleam")
+        skyutils.download_gleam(path=tmp_path, filename=fname, row_limit=n_src)
+    except (RemoteServiceError, TableParseError):
+        pytest.skip("Vizier server-side error with retrieving GLEAM")
 
     sky = SkyModel()
     sky.read_gleam_catalog(filename, spectral_type=stype)
@@ -124,6 +89,12 @@ def test_download_gleam(tmp_path, capsys, stype):
     # Cannot just compare to the file we have in our data folder because there
     # seems to be some variation in which sources you get when you just download
     # some of the sources, especially on CI (the comparison works locally for me).
+
+    # now explicitly pass a vizier mirror
+    # Use find_mirror with a longer than default timeout because of issues seen in CI
+    viz = Vizier()
+    viz.find_mirror(timeout=5.0)
+    vizier_mirror = viz.VIZIER_SERVER
 
     # check there's not an error if the file exists and overwrite is False
     # and that the file is not replaced
@@ -144,8 +115,8 @@ def test_download_gleam(tmp_path, capsys, stype):
             "re-download it."
         )
         assert expected_msg in capsys.readouterr().out
-    except RuntimeError:
-        pytest.skip("Vizier connected but not finding Gleam")
+    except (RemoteServiceError, TableParseError):
+        pytest.skip("Vizier server-side error with retrieving GLEAM")
 
     sky.read_gleam_catalog(filename, spectral_type=stype)
     assert sky.Ncomponents == n_src
@@ -169,10 +140,11 @@ def test_download_gleam(tmp_path, capsys, stype):
             "GLEAM catalog downloaded and saved to"
         )
     except subprocess.CalledProcessError as e:
-        if "RuntimeError" in e.stderr.decode("utf-8") and "Vizier" in e.stderr.decode(
-            "utf-8"
-        ):
-            pytest.skip("Vizier connected but not finding Gleam")
+        if (
+            "RemoteServiceError" in e.stderr.decode("utf-8")
+            or "TableParseError" in e.stderr.decode("utf-8")
+        ) and "Vizier" in e.stderr.decode("utf-8"):
+            pytest.skip("Vizier server-side error with retrieving GLEAM")
 
     sky2 = SkyModel()
     sky2.read_gleam_catalog(filename, spectral_type=stype)

@@ -3,9 +3,12 @@
 ## [Unreleased]
 
 ### Added
+- Use astroquery to pick the fastest Vizier mirror in `download_gleam` function.
 - Added a `retry` option to the `download_gleam` function to allow for retries on
 getting the GLEAM catalog from Vizier.
 
+### Changed
+- Updated minimum optional dependency versions: astroquery>=0.4.12
 
 ## [1.1.3] - 2026-11-16
 

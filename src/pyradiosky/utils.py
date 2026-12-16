@@ -156,8 +156,7 @@ def download_gleam(
         the file in the correct location and the overwrite keyword is set to True.
     vizier_mirror : str, optional
         Use a specific Vizier mirror (e.g "vizier.cfa.harvard.edu"). Useful in
-        the event of outages. If None, the default Vizier mirror
-        (i.e. "vizier.u-strasbg.fr") is used.
+        the event of outages. If None, let astroquery pick the fastest mirror.
     n_retry : int
         Number of times to try to get Gleam info from Vizier. Sometimes the GLEAM
         catalog is not found even though the mirror is responsive. We don't know
@@ -172,22 +171,21 @@ def download_gleam(
             "The astroquery module is required to use the download_gleam function."
         ) from e
 
+    from astroquery.exceptions import RemoteServiceError, TableParseError
+
     if for_testing:  # pragma: no cover
         path = SKY_DATA_PATH
         filename = "gleam_50srcs.vot"
         overwrite = True
         row_limit = 50
-        # We have frequent CI failures with messages like
-        #  "Failed to resolve 'vizier.u-strasbg.fr'"
-        # Try using a US mirror to see if we have fewer errors
-        if vizier_mirror is None:
-            vizier_mirror = "vizier.cfa.harvard.edu"
 
-    if vizier_mirror is not None:
-        Vizier.VIZIER_SERVER = vizier_mirror
-    else:  # pragma: no cover
-        # when the default site is down, this isn't covered.
-        pass
+    if vizier_mirror is None:
+        # let astroquery pick the fastest mirror. Use a longer than default timeout
+        # because of issues seen in CI
+        viz = Vizier()
+        viz.find_mirror(timeout=5.0)
+    else:
+        viz = Vizier(vizier_server=vizier_mirror)
 
     opath = os.path.join(path, filename)
     if os.path.exists(opath) and not overwrite:
@@ -199,9 +197,9 @@ def download_gleam(
 
     # full download is too slow for unit tests
     if row_limit is None:  # pragma: no cover
-        Vizier.ROW_LIMIT = -1
+        viz.ROW_LIMIT = -1
     else:
-        Vizier.ROW_LIMIT = row_limit
+        viz.ROW_LIMIT = row_limit
     desired_columns = [
         "GLEAM",
         "RAJ2000",
@@ -257,39 +255,30 @@ def download_gleam(
     if for_testing:  # pragma: no cover
         desired_columns.extend(["Fpwide", "e_Fp076"])
 
-    Vizier.columns = desired_columns
+    viz.columns = desired_columns
     catname = "VIII/100/gleamegc"
-    table_list = Vizier.get_catalogs(catname)
 
-    retry_count = 0
-    n_retry = 5
-    while len(table_list) == 0 and retry_count < n_retry:  # pragma: no cover
-        time.sleep(2)
-        Vizier.clear_cache()
-        table_list = Vizier.get_catalogs(catname)
-        retry_count += 1
+    table_list = None
 
-    if len(table_list) == 0:  # pragma: no cover
-        raise RuntimeError(
-            f"Vizier mirror {Vizier.VIZIER_SERVER} is available but cannot find "
-            "the GLEAM catalog. This may be transient, you can try setting "
-            "n_retry higher or try another mirror."
-        )
+    for retry_count in range(n_retry):
+        try:
+            table_list = viz.get_catalogs(catname)
+        except (RemoteServiceError, TableParseError):  # pragma: no cover
+            if retry_count == n_retry - 1:
+                raise
+            time.sleep(2)
+        else:
+            break
 
     table = table_list[0]
     col_test = np.isin(desired_columns, table.colnames)
 
     if not np.all(col_test):  # pragma: no cover
-        # clear Vizier cache. This can help with tests & repeated calls
-        Vizier.clear_cache()
         raise RuntimeError("Vizier returned table does not contain expected columns")
 
     table.write(opath, format="votable", overwrite=overwrite)
 
     print("GLEAM catalog downloaded and saved to " + opath)
-
-    # clear Vizier cache. This can help with tests & repeated calls
-    Vizier.clear_cache()
 
 
 def flat_spectrum_skymodel(
