@@ -189,6 +189,8 @@ def download_gleam(
         # when the default site is down, this isn't covered.
         pass
 
+    Vizier.timeout = 5.0
+
     opath = os.path.join(path, filename)
     if os.path.exists(opath) and not overwrite:
         print(
