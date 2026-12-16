@@ -183,7 +183,7 @@ def download_gleam(
         # let astroquery pick the fastest mirror. Use a longer than default timeout
         # because of issues seen in CI
         viz = Vizier()
-        viz.find_mirror(timeout=2.0)
+        viz.find_mirror(timeout=5.0)
     else:
         viz = Vizier(vizier_server=vizier_mirror)
 

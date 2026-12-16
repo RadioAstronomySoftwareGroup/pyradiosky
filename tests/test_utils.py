@@ -93,7 +93,7 @@ def test_download_gleam(tmp_path, capsys, stype):
     # now explicitly pass a vizier mirror
     # Use find_mirror with a longer than default timeout because of issues seen in CI
     viz = Vizier()
-    viz.find_mirror(timeout=2.0)
+    viz.find_mirror(timeout=5.0)
     vizier_mirror = viz.VIZIER_SERVER
 
     # check there's not an error if the file exists and overwrite is False
