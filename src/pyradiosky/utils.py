@@ -263,7 +263,7 @@ def download_gleam(
     for retry_count in range(n_retry):
         try:
             table_list = viz.get_catalogs(catname)
-        except (RemoteServiceError, TableParseError):
+        except (RemoteServiceError, TableParseError):  # pragma: no cover
             if retry_count == n_retry - 1:
                 raise
             time.sleep(2)
