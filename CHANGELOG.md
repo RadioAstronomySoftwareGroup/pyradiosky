@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+- Speed up `SkyModel.assign_to_healpix` when multiple point sources land in
+  the same pixel.
+
 ### Added
 - Added a `retry` option to the `download_gleam` function to allow for retries on
 getting the GLEAM catalog from Vizier.
