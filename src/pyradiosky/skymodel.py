@@ -331,6 +331,19 @@ def _get_freq_centers_from_edges(freq_edge_array):
     return np.mean(freq_edge_array, axis=0)
 
 
+def _sum_by_pixel(data, bins, npixels, *, quadrature=False):
+    """Sum each Stokes and frequency plane into the occupied pixels."""
+    result = np.zeros((*data.shape[:2], npixels), dtype=data.dtype)
+    for index in np.ndindex(data.shape[:2]):
+        values = data.value[index]
+        if quadrature:
+            values = np.square(values)
+        np.add.at(result[index], bins, values)
+    if quadrature:
+        np.sqrt(result, out=result)
+    return Quantity(result, unit=data.unit, copy=False)
+
+
 class SkyModel(UVBase):
     """
     Object to hold point source and diffuse models.
@@ -1891,75 +1904,59 @@ class SkyModel(UVBase):
         sky._set_component_type_params("healpix")
         sky.nside = nside
         sky.hpx_order = order
-        # now check for duplicates. If they exist, sum the flux in them
-        # if other parameters have variable values, raise appropriate errors
-        if hpx_inds.size > np.unique(hpx_inds).size:
-            ind_dict = {}
-            first_inds = []
-            for ind in hpx_inds:
-                if ind in ind_dict:
+        # Compact pixel IDs keep the memory cost independent of the full sky size.
+        _, first_inds, inverse = np.unique(
+            hpx_inds, return_index=True, return_inverse=True
+        )
+        if first_inds.size < hpx_inds.size:
+            # Assign bins in order of first appearance for sort=False.
+            first_for_source = first_inds[inverse]
+            is_first = first_for_source == np.arange(hpx_inds.size)
+            first_inds = np.flatnonzero(is_first)
+            bins = np.cumsum(is_first)[first_for_source] - 1
+            new_hpx_inds = hpx_inds[first_inds]
+
+            # Compare only the additional sources in each pixel to its first.
+            duplicates = np.flatnonzero(~is_first)
+            representatives = first_for_source[duplicates]
+            for param in sky.ncomponent_length_params:
+                if param in ("_skycoord", "_name"):
                     continue
-                ind_dict[ind] = np.nonzero(hpx_inds == ind)[0]
-                first_inds.append(ind_dict[ind][0])
-                for param in sky.ncomponent_length_params:
-                    if param == "_skycoord":
-                        continue
-                    attr = getattr(sky, param)
-                    if (
-                        attr.value is not None
-                        and np.unique(attr.value[ind_dict[ind]]).size > 1
-                    ):
-                        param_name = attr.name
-                        if param in ["_spectral_index", "_reference_frequency"]:
-                            raise ValueError(
-                                "Multiple components map to a single healpix pixel "
-                                f"and the {param_name} varies among them. Consider "
-                                "using the `at_frequencies` method first or a "
-                                "larger nside."
-                            )
-                        elif param != "_name":
-                            raise ValueError(
-                                "Multiple components map to a single healpix pixel "
-                                f"and the {param_name} varies among them."
-                                "Consider using a larger nside."
-                            )
-                if sky.beam_amp is not None:
-                    test_beam_amp = sky.beam_amp[:, :, ind_dict[ind]] - np.broadcast_to(
-                        sky.beam_amp[:, :, ind_dict[ind][0], np.newaxis],
-                        (4, sky.Nfreqs, ind_dict[ind].size),
+                attr = getattr(sky, param)
+                if attr.value is None:
+                    continue
+                values = np.asarray(attr.value)
+                if not np.array_equal(
+                    values[duplicates],
+                    values[representatives],
+                    equal_nan=np.issubdtype(values.dtype, np.inexact),
+                ):
+                    message = (
+                        "Multiple components map to a single healpix pixel "
+                        f"and the {attr.name} varies among them. "
                     )
-                    if np.any(np.nonzero(test_beam_amp)):
+                    if param in ("_spectral_index", "_reference_frequency"):
+                        raise ValueError(
+                            message + "Consider using the `at_frequencies` method "
+                            "first or a larger nside."
+                        )
+                    raise ValueError(message + "Consider using a larger nside.")
+
+            if sky.beam_amp is not None:
+                for index in np.ndindex(sky.beam_amp.shape[:2]):
+                    amp = sky.beam_amp[index]
+                    if not np.array_equal(amp[duplicates], amp[representatives]):
                         raise ValueError(
                             "Multiple components map to a single healpix pixel and "
                             "the beam_amp varies among them. "
                             "Consider using a larger nside."
                         )
-            first_inds = np.asarray(first_inds)
-            new_hpx_inds = np.array(list(ind_dict.keys()))
 
-            new_stokes = Quantity(
-                np.zeros((4, sky.Nfreqs, new_hpx_inds.size), dtype=sky.stokes.dtype),
-                unit=sky.stokes.unit,
-            )
+            new_stokes = _sum_by_pixel(sky.stokes, bins, new_hpx_inds.size)
             if sky.stokes_error is not None:
-                new_stokes_error = Quantity(
-                    np.zeros(
-                        (4, sky.Nfreqs, new_hpx_inds.size), dtype=sky.stokes_error.dtype
-                    ),
-                    unit=sky.stokes_error.unit,
+                new_stokes_error = _sum_by_pixel(
+                    sky.stokes_error, bins, new_hpx_inds.size, quadrature=True
                 )
-
-            for ind_num, hpx_ind in enumerate(new_hpx_inds):
-                new_stokes[:, :, ind_num] = np.sum(
-                    sky.stokes[:, :, ind_dict[hpx_ind]], axis=2
-                )
-
-            if sky.stokes_error is not None:
-                for ind_num, hpx_ind in enumerate(new_hpx_inds):
-                    # add errors in quadrature
-                    new_stokes_error[:, :, ind_num] = np.sqrt(
-                        np.sum(sky.stokes_error[:, :, ind_dict[hpx_ind]] ** 2, axis=2)
-                    )
             sky.Ncomponents = new_hpx_inds.size
             sky.hpx_inds = new_hpx_inds
             sky.stokes = new_stokes / astropy_healpix.nside_to_pixel_area(sky.nside)

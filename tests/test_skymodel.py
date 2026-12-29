@@ -1198,6 +1198,35 @@ def test_assign_to_healpix_gleam_multi(spec_type):
         skyobj_full.assign_to_healpix(nside, inplace=True)
 
 
+def test_assign_to_healpix_interleaved():
+    """Keep the first-seen pixel order across multiple frequencies and Stokes."""
+    astropy_healpix = pytest.importorskip("astropy_healpix")
+    nside = 64
+    pixels = [37001, 5, 37001, 23, 5]
+    lon, lat = astropy_healpix.healpix_to_lonlat(pixels, nside)
+    values = np.arange(1, 41, dtype=float).reshape(4, 2, 5)
+    values[1:] *= -0.01
+    sky = SkyModel(
+        name=["a", "b", "c", "d", "e"],
+        skycoord=SkyCoord(lon, lat, frame="icrs"),
+        spectral_type="full",
+        freq_array=Quantity([140, 150], unit=units.MHz),
+        stokes=Quantity(values, unit=units.Jy),
+        stokes_error=Quantity(np.abs(values), unit=units.mJy),
+        extended_model_group=["x", "y", "x", "z", "y"],
+    )
+
+    result = sky.assign_to_healpix(nside, sort=False, to_k=False)
+    assert np.array_equal(result.hpx_inds, [37001, 5, 23])
+    assert np.array_equal(result.extended_model_group, ["x", "y", "z"])
+    area = astropy_healpix.nside_to_pixel_area(nside)
+    for index, sources in enumerate(([0, 2], [1, 4], [3])):
+        expected = np.sum(sky.stokes[:, :, sources], axis=2)
+        error = np.sqrt(np.sum(sky.stokes_error[:, :, sources] ** 2, axis=2))
+        assert np.allclose(result.stokes[:, :, index], expected / area)
+        assert np.allclose(result.stokes_error[:, :, index], error / area)
+
+
 def test_healpix_to_point_errors(zenith_skymodel):
     with pytest.raises(
         ValueError,
