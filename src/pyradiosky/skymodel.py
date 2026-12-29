@@ -2055,12 +2055,14 @@ class SkyModel(UVBase):
         if sort:
             # sort in order of hpx_inds:
             sort_order = np.argsort(sky.hpx_inds)
-            sky.hpx_inds = sky.hpx_inds[sort_order]
             sky.stokes = sky.stokes[:, :, sort_order]
             if sky.frame_coherency is not None:
                 sky.frame_coherency = sky.frame_coherency[:, :, :, sort_order]
             if sky.stokes_error is not None:
                 sky.stokes_error = sky.stokes_error[:, :, sort_order]
+            if sky.beam_amp is not None:
+                sky.beam_amp = sky.beam_amp[:, :, sort_order]
+            # hpx_inds is itself a component-length parameter.
             for param in sky.ncomponent_length_params:
                 attr = getattr(sky, param)
                 param_name = attr.name

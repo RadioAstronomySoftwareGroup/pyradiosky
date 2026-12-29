@@ -6,6 +6,9 @@
 - Added a `retry` option to the `download_gleam` function to allow for retries on
 getting the GLEAM catalog from Vizier.
 
+### Fixed
+- Keep pixel indices and beam amplitudes aligned with Stokes values when
+  `SkyModel.assign_to_healpix` sorts the output.
 
 ## [1.1.3] - 2026-11-16
 

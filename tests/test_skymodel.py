@@ -1062,6 +1062,7 @@ def test_assign_to_healpix_fullsky(assign_hpx_data, spectral_type, frame):
     hpx_area = astropy_healpix.nside_to_pixel_area(nside)
 
     assert sky_hpx.Ncomponents == astropy_healpix.nside_to_npix(nside)
+    assert np.array_equal(sky_hpx.hpx_inds, np.arange(sky_hpx.Ncomponents))
 
     assert np.allclose(
         sky_hpx.stokes[0, 0, pix_num], 4.5 * units.Jy * jy_to_ksr_conv_factor / hpx_area
@@ -1074,6 +1075,7 @@ def test_assign_to_healpix_fullsky(assign_hpx_data, spectral_type, frame):
     assert not np.any(np.nonzero(sky_hpx.stokes[:, :, 26:]))
 
     if spectral_type == "subband":
+        assert np.array_equal(sky_hpx.beam_amp[:, :, pix_num], sky.beam_amp[:, :, 0])
         assert np.allclose(
             sky_hpx.stokes_error[0, 0, pix_num],
             np.sqrt(0.15**2 + 0.25**2) * units.Jy * jy_to_ksr_conv_factor / hpx_area,
